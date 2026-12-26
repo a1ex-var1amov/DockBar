@@ -1,0 +1,61 @@
+# DockBar
+
+A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the middle, with the clock and music on the left and system readings on the right.
+
+## What it does
+
+- **Apps:** starts with your Dock's pinned apps and folders. Drag to rearrange, drag an app or folder in from Finder to add it, or drag an app's icon out to remove it.
+- **Window previews:** rest the pointer on an app to see its open windows, and click one to bring it forward.
+- **Widgets:** calendar with your next meeting, now playing (Spotify and Music), battery, memory, CPU and network. Click CPU or memory to see which apps are using the most.
+- **Badges and Handoff:** shows unread counts and pages offered by your nearby devices.
+- **Several displays:** choose which displays get a bar, and set the apps, widgets and icon size for each.
+- **Stays out of the way:** hides when an app or game is full screen, and keeps maximized windows from sitting behind the bar.
+
+## Requirements
+
+- macOS 26 or later
+- Xcode or its Command Line Tools (`xcode-select --install`)
+
+## Build and run
+
+```sh
+./build.sh
+open ~/Applications/DockBar.app
+```
+
+The script builds the app into `~/Applications` and runs its self-check. DockBar starts at login by default. You can turn that off by right-clicking the bar.
+
+### Keeping permissions between builds
+
+Without a signing certificate, macOS treats every build as a new app and asks for permissions again. To avoid that, create one in Keychain Access under **Certificate Assistant > Create a Certificate**, with the name `DockBar Signing`, the identity type **Self-Signed Root** and the certificate type **Code Signing**. `build.sh` uses it automatically.
+
+## Permissions
+
+All of these are optional.
+
+| Permission | Used for |
+| --- | --- |
+| Accessibility | Badges, Handoff, window lists, keeping windows off the bar |
+| Screen Recording | Pictures in window previews |
+| Calendar | Events and the next meeting |
+| Automation (Spotify, Music) | The song playing at launch, and the playback buttons |
+| Desktop, Documents and Downloads | Listing recent files in those folders |
+
+## Going back to Apple's Dock
+
+Right-click the bar and choose **Quit and Restore Apple's Dock**. If the Dock ever stays hidden, run:
+
+```sh
+~/Applications/DockBar.app/Contents/MacOS/DockBar --restore
+```
+
+DockBar hides Apple's Dock by changing its auto-hide settings, and puts your own values back when it quits. If DockBar crashes, it reopens itself. After three crashes in two minutes, it stops and restores Apple's Dock.
+
+## Good to know
+
+- DockBar uses a few private macOS functions, for matching windows to their previews, detecting full-screen spaces and grouping helper processes. A macOS update could break those, and they rule out the Mac App Store.
+- Force-quitting counts as a crash, so the bar comes back. Use the menu to quit.
+
+## License
+
+[MIT](LICENSE)

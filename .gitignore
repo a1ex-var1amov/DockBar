@@ -1,0 +1,6 @@
+.DS_Store
+dock-backup.plist
+*.p12
+*.cer
+*.pem
+*.key
