@@ -631,7 +631,29 @@ final class Items: ObservableObject {
         let now = Spaces.read()
         guard now != desktops else { return }
         desktops = now
-        refresh()
+        readElsewhere()  // not a full refresh: that asks Apple's Dock, which is busy while desktops change
+    }
+
+    private static let background = DispatchQueue(label: "elsewhere", qos: .userInitiated)
+
+    /// Off the main thread, as it looks at every window there is.
+    func readElsewhere() {
+        let outOfSight = desktops.outOfSight
+        guard !outOfSight.isEmpty, UserDefaults.standard.bool(forKey: "desktopOnly") else {
+            if !elsewhere.isEmpty { elsewhere = [] }
+            return
+        }
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            .compactMap { r in (r.bundleIdentifier ?? r.bundleURL?.path).map { (id: $0, pid: r.processIdentifier) } }
+        Self.background.async {
+            let byPid = windowSpaces()
+            var spaces: [String: Set<Int>] = [:]
+            for r in running { spaces[r.id, default: []].formUnion(byPid[r.pid] ?? []) }
+            let found = Set(spaces.filter { isElsewhere($0.value, outOfSight: outOfSight) }.keys)
+            DispatchQueue.main.async {
+                if self.desktops.outOfSight == outOfSight, self.elsewhere != found { self.elsewhere = found }
+            }
+        }
     }
 
     func refresh() {
@@ -663,18 +685,7 @@ final class Items: ObservableObject {
         let ready = Set(running.filter(\.isFinishedLaunching).compactMap { $0.bundleIdentifier ?? $0.bundleURL?.path })
         if !launching.isDisjoint(with: ready) { launching.subtract(ready) }
 
-        var newElsewhere = Set<String>()
-        let outOfSight = desktops.outOfSight
-        if !outOfSight.isEmpty, UserDefaults.standard.bool(forKey: "desktopOnly") {
-            let byPid = windowSpaces()
-            var spaces: [String: Set<Int>] = [:]
-            for r in running {
-                guard let id = r.bundleIdentifier ?? r.bundleURL?.path else { continue }
-                spaces[id, default: []].formUnion(byPid[r.processIdentifier] ?? [])
-            }
-            newElsewhere = Set(spaces.filter { isElsewhere($0.value, outOfSight: outOfSight) }.keys)
-        }
-        if newElsewhere != elsewhere { elsewhere = newElsewhere }
+        readElsewhere()
 
         guard bars.contains(where: Settings.onlyOwnApps) else { return }
         var newPlaces = places.filter { ids.contains($0.key) }
@@ -1662,7 +1673,11 @@ if CommandLine.arguments.contains("--check") {
     let desks = spaces.on("A")!
     precondition(desks.ids == [3, 5] && desks.current == 3 && spaces.on("B") == nil, "full-screen apps aren't desktops")
     precondition(["Main": desks].on("B") == desks, "displays sharing their desktops")
-    precondition(desks.direction(to: 5) == 1 && desks.direction(to: 3) == nil && desks.direction(to: 7) == nil, "way to a desktop")
+    precondition(desks.steps(to: 5) == 2 && desks.steps(to: 3) == 0 && desks.steps(to: 7) == nil, "way to a desktop")
+    precondition(desks.neighbor(1) == 9 && desks.neighbor(-1) == nil, "next Space over")
+    precondition(swipePayload(time: 1, phase: 1, progress: 0.1, position: 0.1, velocity: 0).count == 68, "swipe data")
+    let ended = swipePayload(time: 1, phase: 4, progress: -0.1, position: 0.1, velocity: -9999)
+    precondition(ended.count == 96 && ended[24] == 2 && ended[39] == 4 && ended[60] == 1 && ended[62] == 3 && Array(ended[84..<88]) == [0, 0, 0xF1, 0xD8], "swipe data with speed")
     precondition(desks.next(1, from: 3) == 5 && desks.next(-1, from: 5) == 3 && desks.next(1, from: 5) == nil && desks.next(-1, from: 3) == nil, "neighboring desktops")
     precondition(spaces.outOfSight == [5] && isElsewhere([5], outOfSight: [5]), "open on another desktop")
     precondition(!isElsewhere([3, 5], outOfSight: [5]) && !isElsewhere([], outOfSight: [5]) && !isElsewhere([5, 9], outOfSight: [5]), "stays on the bar")
