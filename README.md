@@ -12,7 +12,8 @@ A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the
 - **Desktops:** a numbered button for each desktop (Space), with the current one highlighted. Click a number or scroll on the bar to switch. It appears once you have more than one desktop, and each display shows its own.
 - **Only what's open here:** unpinned apps show up only on the desktops where they have windows. Pinned apps always stay, with a fainter dot while they're open on another desktop. You can turn this off in Settings.
 - **Several displays:** choose which displays get a bar, and set the apps, widgets and icon size for each.
-- **Focus mode:** blurs the bar while the front app's window is maximized, on each display separately. Point at the bar to bring it back. Click the eye at the right end of the bar to turn it on or off.
+- **Focus mode:** blurs the bar while the front app's window is maximized, on each display separately. Point at the bar to bring it back. Click the eye near the right end of the bar to turn it on or off.
+- **Minimize all windows:** click the button at the right end of the bar to clear the desktop, and click it again to bring the same windows back.
 - **Stays out of the way:** hides when an app or game is full screen, and keeps maximized windows from sitting behind the bar.
 
 ## Requirements
@@ -39,7 +40,7 @@ All of these are optional.
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Badges, Handoff, window lists, keeping windows off the bar, switching desktops |
+| Accessibility | Badges, Handoff, window lists, minimizing all windows, keeping windows off the bar, switching desktops |
 | Screen Recording | Pictures in window previews |
 | Calendar | Events and the next meeting |
 | Automation (Spotify, Music) | The song playing at launch, and the playback buttons |
