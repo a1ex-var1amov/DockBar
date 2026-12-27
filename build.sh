@@ -13,7 +13,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>DockBar</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
-<key>NSAppleEventsUsageDescription</key><string>Shows the current song and lets you pause or skip it.</string>
+<key>NSAppleEventsUsageDescription</key><string>Shows the current song, lets you pause or skip it, and empties the Trash.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Shows your events and next meeting in the bar.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Lists recent files when you open this folder from the bar.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>Lists recent files when you open this folder from the bar.</string>
