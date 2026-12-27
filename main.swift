@@ -489,6 +489,7 @@ final class Items: ObservableObject {
     @Published var launching: Set<String> = []
     @Published var trashFull = false
     @Published var handoff: Handoff?
+    @Published var maximized: Set<String> = []  // displays where the front app fills the space above the bar
 
     /// The app's icon, or a picture of the device when the app isn't on this Mac.
     func icon(_ h: Handoff) -> NSImage {
@@ -738,6 +739,7 @@ struct Bar: View {
     @AppStorage private var ownApps: Bool
     @AppStorage("tint") private var tint = ""
     @AppStorage("previews") private var previews = true
+    @AppStorage("focus") private var focus = true
     @AppStorage("showBattery") private var showBattery = true
     @AppStorage("widgetOrder") private var widgetOrder = ""
     @AppStorage("widgetTextOnly") private var textOnly = false
@@ -747,6 +749,8 @@ struct Bar: View {
     @AppStorage("showCPU") private var showCPU = true
     @State private var drag: (id: String, x: CGFloat, off: Bool)?  // off: pulled out of the bar
     @State private var over: String?  // tile a file is being dragged over
+    @State private var pointed = false  // the pointer is on the bar
+    @State private var dropping = false  // a file is being dragged over the bar
 
     init(stats: Stats, items: Items, player: Player, display: String, barFrame: @escaping () -> NSRect) {
         self.stats = stats
@@ -780,7 +784,12 @@ struct Bar: View {
         }
     }
     var leftWidth: CGFloat { !widgets ? 0 : player.track == nil || !showPlayer ? 150 : 330 }
-    var rightWidth: CGFloat { kinds.reduce(0) { $0 + $1.width(textOnly: textOnly) + 1 } }
+    static let eyeWidth: CGFloat = 32
+    var rightWidth: CGFloat { kinds.reduce(Self.eyeWidth) { $0 + $1.width(textOnly: textOnly) + 1 } }
+    /// Focus mode: out of sight while a maximized window has your attention, sharp as soon as you need it.
+    var blurred: Bool {
+        focus && items.maximized.contains(display) && !pointed && !dropping && over == nil && drag == nil
+    }
     static let trash = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".Trash")
 
     var body: some View {
@@ -844,9 +853,13 @@ struct Bar: View {
             .animation(drag == nil ? snappy : nil, value: apps.map(\.id) + extras.map(\.id) + items.folders.map(\.id) + (items.handoff.map { [$0.name] } ?? []))
         }
         .padding(.horizontal, 11)
+        .blur(radius: blurred ? 6 : 0)
+        .opacity(blurred ? 0.6 : 1)
+        .animation(.easeInOut(duration: 0.25), value: blurred)
         .background(Settings.color(tint))
         .contentShape(.rect)
-        .dropDestination(for: URL.self) { urls, _ in items.add(urls, at: items.apps.count) }
+        .onHover { pointed = $0 }
+        .dropDestination(for: URL.self) { urls, _ in items.add(urls, at: items.apps.count) } isTargeted: { dropping = $0 }
         .contextMenu {
             if !AXIsProcessTrusted() {
                 Button("Allow Badges and Window Features…") {
@@ -855,6 +868,7 @@ struct Bar: View {
             }
             Button("Settings…") { Settings.open() }
             Button("Add Folder…") { items.addFolder() }
+            Toggle("Focus Mode", isOn: $focus)
             Toggle("Start at Login", isOn: Binding(
                 get: { SMAppService.mainApp.status == .enabled },
                 set: { Login.set($0) }))
@@ -1061,7 +1075,20 @@ struct Bar: View {
                 if k != kinds.first { Rectangle().fill(.primary.opacity(0.2)).frame(width: 1).padding(.vertical, 9) }
                 system(k)
             }
+            if !kinds.isEmpty { Rectangle().fill(.primary.opacity(0.2)).frame(width: 1).padding(.vertical, 9) }
+            eye
         }
+    }
+
+    /// Switches focus mode. A crossed-out eye means the bar may blur.
+    var eye: some View {
+        Button { focus.toggle() } label: {
+            Image(systemName: focus ? "eye.slash" : "eye").font(.system(size: 12))
+                .frame(width: Self.eyeWidth).frame(maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .help(focus ? "Focus mode is on: the bar blurs while a window is maximized" : "Focus mode is off: the bar is always sharp")
+        .accessibilityLabel("Focus mode").accessibilityValue(focus ? "On" : "Off")
     }
 
     @ViewBuilder func system(_ k: Kind) -> some View {
@@ -1188,6 +1215,32 @@ func belongs(seen: Set<String>, on bar: String, bars: [String]) -> Bool {
 
 func covers(_ w: CGRect, _ display: CGRect) -> Bool { w.insetBy(dx: -1, dy: -1).contains(display) }
 
+/// Ordinary windows on screen, front to back, in top-left coordinates. Needs no permission.
+func visibleWindows() -> [(pid: pid_t, frame: CGRect)] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.compactMap { w in
+        guard w[kCGWindowLayer as String] as? Int == 0, w[kCGWindowAlpha as String] as? Double ?? 1 > 0,
+              let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+              let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
+              r.width > 100, r.height > 60 else { return nil }
+        return (pid, r)
+    }
+}
+
+/// Whether a window takes up all the room between the menu bar and our bar. The slack allows for
+/// the margins macOS can leave around tiled windows.
+func fills(_ w: CGRect, _ display: CGRect, menuBar: CGFloat, bar: CGFloat) -> Bool {
+    let room = CGRect(x: display.minX, y: display.minY + menuBar, width: display.width, height: display.height - menuBar - bar)
+    return w.insetBy(dx: -10, dy: -10).contains(room)
+}
+
+/// Whether the front app on a display has a maximized window there. Looking at the app rather than
+/// its top window keeps this steady while a dialog is open. `windows` is front to back.
+func isMaximized(_ windows: [(pid: pid_t, frame: CGRect)], on display: CGRect, menuBar: CGFloat, bar: CGFloat) -> Bool {
+    let here = windows.filter { display.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+    return here.contains { $0.pid == here[0].pid && fills($0.frame, display, menuBar: menuBar, bar: bar) }
+}
+
 /// Displays whose top window is full screen: either macOS's own mode, or a game that simply
 /// stretches a window over everything, menu bar included. Needs no permission.
 func fullScreenDisplays() -> Set<String> {
@@ -1199,13 +1252,10 @@ func fullScreenDisplays() -> Set<String> {
     var open = NSScreen.screens.compactMap { s -> (String, CGRect)? in
         (s.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID).map { (s.uuid, CGDisplayBounds($0)) }
     }
-    // Front to back: only the first real window on each display matters.
-    for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] {
-        guard w[kCGWindowLayer as String] as? Int == 0, w[kCGWindowAlpha as String] as? Double ?? 1 > 0,
-              let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b),
-              r.width > 100, r.height > 60,
-              let i = open.firstIndex(where: { $0.1.contains(CGPoint(x: r.midX, y: r.midY)) }) else { continue }
-        if covers(r, open[i].1) { out.insert(open[i].0) }
+    // Only the first real window on each display matters.
+    for w in visibleWindows() {
+        guard let i = open.firstIndex(where: { $0.1.contains(CGPoint(x: w.frame.midX, y: w.frame.midY)) }) else { continue }
+        if covers(w.frame, open[i].1) { out.insert(open[i].0) }
         open.remove(at: i)
         if open.isEmpty { break }
     }
@@ -1282,6 +1332,22 @@ final class App: NSObject, NSApplicationDelegate {
         layout()
     }
 
+    /// Focus mode: which bars should blur. A bar with an open panel is in use, so it stays sharp.
+    func checkMaximized() {
+        var now = Set<String>()
+        if UserDefaults.standard.bool(forKey: "focus") {
+            let windows = visibleWindows()
+            let popup = Popup.shared.id == nil ? nil : Popup.shared.panel.frame
+            for s in barScreens where popup?.intersects(s.frame) != true {
+                guard let id = s.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID else { continue }
+                if isMaximized(windows, on: CGDisplayBounds(id), menuBar: s.frame.maxY - s.visibleFrame.maxY, bar: height(s)) {
+                    now.insert(s.uuid)
+                }
+            }
+        }
+        if now != items.maximized { items.maximized = now }
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
         signal(SIGTERM, SIG_IGN)  // `killall DockBar` must restore the Dock too
         sigterm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -1310,7 +1376,7 @@ final class App: NSObject, NSApplicationDelegate {
         timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         let fitTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.fit(); self?.checkFullScreen() }
+            MainActor.assumeIsolated { self?.fit(); self?.checkFullScreen(); self?.checkMaximized() }
         }
         fitTimer.tolerance = 0.1
         RunLoop.main.add(fitTimer, forMode: .common)
@@ -1411,6 +1477,13 @@ if CommandLine.arguments.contains("--check") {
     precondition(shouldRestart(crashes: [0, 10, 500], now: 500), "old crashes don't count")
     let mac = CGRect(x: 0, y: 0, width: 1800, height: 1169)
     precondition(covers(mac, mac) && !covers(CGRect(x: 0, y: 40, width: 1800, height: 1129), mac), "full screen, not maximized")
+    let filled = CGRect(x: 0, y: 39, width: 1800, height: 1081), small = CGRect(x: 600, y: 300, width: 500, height: 300)
+    precondition(fills(filled, mac, menuBar: 39, bar: 49) && fills(mac, mac, menuBar: 39, bar: 49), "maximized, fitted or not")
+    precondition(fills(filled.insetBy(dx: 8, dy: 8), mac, menuBar: 39, bar: 49), "tiled with margins")
+    precondition(!fills(CGRect(x: 0, y: 39, width: 900, height: 1081), mac, menuBar: 39, bar: 49), "half of the screen")
+    precondition(isMaximized([(1, small), (1, filled)], on: mac, menuBar: 39, bar: 49), "dialog over its maximized app")
+    precondition(!isMaximized([(2, small), (1, filled)], on: mac, menuBar: 39, bar: 49), "another app in front")
+    precondition(!isMaximized([(1, filled)], on: mac.offsetBy(dx: 1800, dy: 0), menuBar: 39, bar: 49), "each display on its own")
     let offer = Handoff(app: "Safari", device: "com.apple.iphone-16-e-1")
     precondition(offer.name == "Safari from iPhone 16e" && offer.symbol == "iphone", "device name")
     precondition(Handoff(app: "Mail", device: "com.apple.ipad").symbol == "ipad" && Handoff(app: "Mail", device: "?").name == "Mail from another device", "other devices")

@@ -547,7 +547,7 @@ func openURL(_ s: String) { NSWorkspace.shared.open(URL(string: s)!) }
 
 enum Settings {
     static let defaults: [String: Any] = [
-        "tile": 0.0, "tint": "", "grow": true, "previews": true, "displayMode": "all", "chosenDisplays": "",
+        "tile": 0.0, "tint": "", "grow": true, "previews": true, "focus": true, "displayMode": "all", "chosenDisplays": "",
         "widgetOrder": "", "widgetTextOnly": false, "showBattery": true, "showPlayer": true, "showNetwork": true, "showMemory": true, "showCPU": true,
     ]
 
@@ -678,6 +678,7 @@ struct SettingsView: View {
     @AppStorage("tint") private var tint = ""
     @AppStorage("grow") private var grow = true
     @AppStorage("previews") private var previews = true
+    @AppStorage("focus") private var focus = true
     @AppStorage("displayMode") private var displayMode = "all"
     @AppStorage("chosenDisplays") private var chosen = ""
     @State private var connected = NSScreen.screens.map(\.uuid)
@@ -693,6 +694,7 @@ struct SettingsView: View {
                 Button("Use Default Size and Color") { tile = 0; tint = "" }
                 Toggle("Enlarge icons on hover", isOn: $grow)
                 Toggle("Show window previews on hover", isOn: $previews)
+                Toggle("Focus mode: blur the bar while a window is maximized", isOn: $focus)
                 Toggle("Start at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: { Login.set($0) }))
             }
             Section {
