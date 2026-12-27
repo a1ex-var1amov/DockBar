@@ -5,6 +5,7 @@ A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the
 ## What it does
 
 - **Apps:** starts with your Dock's pinned apps and folders. Drag to rearrange, drag an app or folder in from Finder to add it, or drag an app's icon out to remove it.
+- **Trash:** click to open it, drop files on it to delete them, or right-click to empty it.
 - **Window previews:** rest the pointer on an app to see its open windows, and click one to bring it forward.
 - **Widgets:** calendar with your next meeting, now playing (Spotify and Music), battery, memory, CPU and network. Click CPU or memory to see which apps are using the most.
 - **Badges and Handoff:** shows unread counts and pages offered by your nearby devices.
@@ -39,6 +40,7 @@ All of these are optional.
 | Screen Recording | Pictures in window previews |
 | Calendar | Events and the next meeting |
 | Automation (Spotify, Music) | The song playing at launch, and the playback buttons |
+| Automation (Finder) | Emptying the Trash |
 | Desktop, Documents and Downloads | Listing recent files in those folders |
 
 ## Going back to Apple's Dock

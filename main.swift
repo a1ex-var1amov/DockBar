@@ -168,15 +168,18 @@ final class Player: NSObject, ObservableObject {
 
     func send(_ command: String) {
         guard let app = track?.app, Self.isRunning(app) else { return }  // a tell would launch it
-        Self.tell(app, command) { _, error in
-            if error.contains("-1743") {  // the user declined: show where to change that
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-            }
-        }
+        Self.tell(app, command) { _, error in Self.showSettings(ifDenied: error) }
+    }
+
+    /// The user declined to let us control an app: show where to change that.
+    @discardableResult static func showSettings(ifDenied error: String) -> Bool {
+        guard error.contains("-1743") else { return false }
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+        return true
     }
 
     /// Runs outside our process so a permission prompt or a busy player can't freeze the bar.
-    private static func tell(_ app: String, _ command: String, done: @escaping (String, String) -> Void) {
+    static func tell(_ app: String, _ command: String, done: @escaping (String, String) -> Void) {
         let p = Process(), out = Pipe(), err = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", "tell application id \"\(app)\"", "-e", command, "-e", "end tell"]
@@ -829,6 +832,11 @@ struct Bar: View {
                     NSWorkspace.shared.recycle(files)
                     return !files.isEmpty
                 } isTargeted: { over = $0 ? "trash" : over == "trash" ? nil : over }
+                .contextMenu {
+                    Button("Open") { NSWorkspace.shared.open(Self.trash) }
+                    // Always available: trashFull can't see the Trash of other disks, which this empties too.
+                    Button("Empty Trash…") { emptyTrash() }
+                }
                 Spacer(minLength: 0)
                 right.frame(width: ends.1, alignment: .trailing)
             }
@@ -869,6 +877,37 @@ struct Bar: View {
         }
         let a = anchor(r)
         Tag.shared.show(name, at: NSPoint(x: a.midX, y: a.maxY))
+    }
+
+    /// Finder does the emptying, as it covers every disk and needs no Full Disk Access. Whether it asks
+    /// first depends on its settings, so we always ask, and turn its own question off meanwhile.
+    func emptyTrash() {
+        let alert = NSAlert()
+        alert.messageText = "Are you sure you want to permanently erase the items in the Trash?"
+        alert.informativeText = "You can’t undo this action."
+        alert.addButton(withTitle: "Empty Trash").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Player.tell("com.apple.finder", """
+            set asks to warns before emptying of trash
+            set warns before emptying of trash to false
+            try
+                with timeout of 3600 seconds
+                    empty trash
+                end timeout
+            on error message number code
+                set warns before emptying of trash to asks
+                error message number code
+            end try
+            set warns before emptying of trash to asks
+            """) { _, error in
+            if !error.isEmpty, !Player.showSettings(ifDenied: error) {
+                NSLog("DockBar: could not empty the Trash: %@", error)
+                NSSound.beep()
+            }
+            items.refresh()
+        }
     }
 
     func openFolder(_ f: Item, _ r: CGRect) {
