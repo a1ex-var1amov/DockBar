@@ -428,6 +428,26 @@ enum AX {
         }
     }
 
+    /// An app's windows that can be minimized right now. Leaves out full-screen ones, and any whose
+    /// minimize button is missing or off, such as dialogs.
+    static func minimizable(_ pid: pid_t) -> [(id: CGWindowID, element: AXUIElement)] {
+        (get(app(pid), "AXWindows") as? [AXUIElement] ?? []).compactMap { w in
+            AXUIElementSetMessagingTimeout(w, 2)  // an app may answer only once its animation ends
+            var id: CGWindowID = 0
+            guard get(w, "AXMinimized") as? Bool == false, get(w, "AXFullScreen") as? Bool != true,
+                  let button = get(w, "AXMinimizeButton"), CFGetTypeID(button) == AXUIElementGetTypeID(),
+                  get(button as! AXUIElement, "AXEnabled") as? Bool != false,
+                  axWindowID(w, &id) == .success else { return nil }
+            return (id, w)
+        }
+    }
+
+    /// Whether the app took the request. One that is slow to answer usually still acts on it.
+    @discardableResult static func minimize(_ w: AXUIElement, _ on: Bool) -> Bool {
+        let result = AXUIElementSetAttributeValue(w, "AXMinimized" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
+        return result == .success || result == .cannotComplete
+    }
+
     static func show(_ w: Window) {
         guard AXIsProcessTrusted() else {
             if let url = NSRunningApplication(processIdentifier: w.pid)?.bundleURL {
@@ -784,8 +804,8 @@ struct Bar: View {
         }
     }
     var leftWidth: CGFloat { !widgets ? 0 : player.track == nil || !showPlayer ? 150 : 330 }
-    static let eyeWidth: CGFloat = 32
-    var rightWidth: CGFloat { kinds.reduce(Self.eyeWidth) { $0 + $1.width(textOnly: textOnly) + 1 } }
+    static let buttonWidth: CGFloat = 32  // the eye and minimize all
+    var rightWidth: CGFloat { kinds.reduce(2 * Self.buttonWidth) { $0 + $1.width(textOnly: textOnly) + 1 } }
     /// Focus mode: out of sight while a maximized window has your attention, sharp as soon as you need it.
     var blurred: Bool {
         focus && items.maximized.contains(display) && !pointed && !dropping && over == nil && drag == nil
@@ -1077,6 +1097,7 @@ struct Bar: View {
             }
             if !kinds.isEmpty { Rectangle().fill(.primary.opacity(0.2)).frame(width: 1).padding(.vertical, 9) }
             eye
+            minimizeAll
         }
     }
 
@@ -1084,11 +1105,25 @@ struct Bar: View {
     var eye: some View {
         Button { focus.toggle() } label: {
             Image(systemName: focus ? "eye.slash" : "eye").font(.system(size: 12))
-                .frame(width: Self.eyeWidth).frame(maxHeight: .infinity).contentShape(.rect)
+                .frame(width: Self.buttonWidth).frame(maxHeight: .infinity).contentShape(.rect)
         }
         .buttonStyle(PressStyle())
         .help(focus ? "Focus mode is on: the bar blurs while a window is maximized" : "Focus mode is off: the bar is always sharp")
         .accessibilityLabel("Focus mode").accessibilityValue(focus ? "On" : "Off")
+    }
+
+    var minimizeAll: some View {
+        Button {
+            Popup.shared.hide()
+            Tag.shared.hide()
+            Desktop.toggle()
+        } label: {
+            Image(systemName: "dock.arrow.down.rectangle").font(.system(size: 12))
+                .frame(width: Self.buttonWidth).frame(maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .help("Minimize all windows, or bring them back")
+        .accessibilityLabel("Minimize all windows")
     }
 
     @ViewBuilder func system(_ k: Kind) -> some View {
@@ -1277,6 +1312,102 @@ func windowPlaces() -> [pid_t: Set<String>] {
         out[pid, default: []].insert(home.0)
     }
     return out
+}
+
+/// Minimizes every window on the desktops now showing, then brings the same ones back.
+enum Desktop {
+    private struct Away {
+        let pid: pid_t
+        let element: AXUIElement
+        let space: Int  // a minimized window reopens on the current desktop, so remember its own
+    }
+    private static var away: [Away] = []  // front to back
+    private static var busy = false
+
+    /// Any window still open gets minimized; with none left, the ones we minimized come back.
+    static func toggle() {
+        guard AXIsProcessTrusted() else {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            return
+        }
+        guard !busy else { return }
+        busy = true
+        let spaces = currentSpaces(), open = openWindows(spaces), before = away
+        DispatchQueue.global(qos: .userInitiated).async {  // a hung app may take a while to answer
+            let after = minimize(open, before) ?? restore(before, on: Set(spaces.values))
+            DispatchQueue.main.async { away = after; busy = false }
+        }
+    }
+
+    /// nil when there was nothing to minimize.
+    private static func minimize(_ open: [(id: CGWindowID, pid: pid_t, space: Int)], _ before: [Away]) -> [Away]? {
+        let lock = NSLock()
+        var done: [CGWindowID: AXUIElement] = [:]
+        let ids = Set(open.map { $0.id })
+        eachApp(open.map { $0.pid }) { pid in
+            for w in AX.minimizable(pid) where ids.contains(w.id) && AX.minimize(w.element, true) {
+                lock.withLock { done[w.id] = w.element }
+            }
+        }
+        guard !done.isEmpty else { return nil }
+        let added: [Away] = open.compactMap { w in
+            guard let element = done[w.id] else { return nil }
+            return Away(pid: w.pid, element: element, space: w.space)
+        }
+        return added + before.filter { old in isMinimized(old) && !added.contains { CFEqual($0.element, old.element) } }
+    }
+
+    /// Returns what is still away, on other desktops. Windows reopened by hand are left alone.
+    private static func restore(_ before: [Away], on spaces: Set<Int>) -> [Away] {
+        let still = before.filter(isMinimized)
+        let back = still.filter { spaces.contains($0.space) }
+        eachApp(back.map(\.pid)) { pid in
+            for w in back.reversed() where w.pid == pid { AX.minimize(w.element, false) }
+        }
+        if let front = back.first {
+            AXUIElementPerformAction(front.element, "AXRaise" as CFString)
+            AXUIElementSetAttributeValue(AX.app(front.pid), "AXFrontmost" as CFString, kCFBooleanTrue)
+        }
+        return still.filter { !spaces.contains($0.space) }
+    }
+
+    private static func isMinimized(_ w: Away) -> Bool { AX.get(w.element, "AXMinimized") as? Bool == true }
+
+    /// All apps at once, so a slow one doesn't hold up the rest.
+    private static func eachApp(_ pids: [pid_t], _ work: (pid_t) -> Void) {
+        let unique = Array(Set(pids))
+        DispatchQueue.concurrentPerform(iterations: unique.count) { work(unique[$0]) }
+    }
+
+    /// The Space each display is showing. Displays that share Spaces are listed once, as "Main".
+    private static func currentSpaces() -> [String: Int] {
+        var out: [String: Int] = [:]
+        for d in cgsDisplaySpaces(cgsConnection())?.takeRetainedValue() as? [[String: Any]] ?? [] {
+            if let id = d["Display Identifier"] as? String, let space = d["Current Space"] as? [String: Any] {
+                out[id] = space["ManagedSpaceID"] as? Int
+            }
+        }
+        return out
+    }
+
+    /// Other apps' windows on the desktops now showing, front to back.
+    private static func openWindows(_ spaces: [String: Int]) -> [(id: CGWindowID, pid: pid_t, space: Int)] {
+        let displays = NSScreen.screens.compactMap { s -> (String, CGRect)? in
+            (s.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID).map { (s.uuid, CGDisplayBounds($0)) }
+        }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { w in
+            guard w[kCGWindowLayer as String] as? Int == 0, let id = w[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b)
+            else { return nil }
+            // The display holding most of it: a window can be parked with its middle off-screen.
+            func shared(_ d: CGRect) -> CGFloat { let i = d.intersection(r); return i.isNull ? 0 : i.width * i.height }
+            let home = displays.max { shared($0.1) < shared($1.1) }?.0 ?? ""
+            guard let space = spaces[home] ?? spaces["Main"] else { return nil }
+            return (id, pid, space)
+        }
+    }
 }
 
 extension NSScreen {
