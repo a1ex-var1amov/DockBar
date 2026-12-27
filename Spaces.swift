@@ -12,11 +12,17 @@ struct Desktops: Equatable {
     /// The numbered ones.
     var ids: [Int] { spaces.filter { !$0.fullScreen }.map(\.id) }
 
-    /// Which way the target is, or nil when already there or when it's gone.
-    func direction(to id: Int) -> Int? {
-        guard id != current, let from = spaces.firstIndex(where: { $0.id == current }),
+    /// How far to the right the target is, full-screen apps included. nil when it's gone.
+    func steps(to id: Int) -> Int? {
+        guard let from = spaces.firstIndex(where: { $0.id == current }),
               let to = spaces.firstIndex(where: { $0.id == id }) else { return nil }
-        return to > from ? 1 : -1
+        return to - from
+    }
+
+    /// What's right next to the current one, full-screen apps included.
+    func neighbor(_ step: Int) -> Int? {
+        guard let i = spaces.firstIndex(where: { $0.id == current }), spaces.indices.contains(i + step) else { return nil }
+        return spaces[i + step].id
     }
 
     /// The nearest desktop to the right (1) or left (-1), passing over full-screen apps.
@@ -92,11 +98,26 @@ func windowSpaces() -> [pid_t: Set<Int>] {
     }
 }
 
-/// macOS has no function for switching desktops, so this presses its own "Move left/right a space"
-/// shortcut, once per desktop on the way. It acts on the display the pointer is on.
+/// Where a switch under way is heading, so the number lights up at once.
+final class Trip: ObservableObject {
+    static let shared = Trip()
+    @Published var goal: Goal?
+    struct Goal: Equatable { let id: Int, display: String }
+}
+
+/// macOS has no function for switching desktops. This swipes there at once, or presses the system's own
+/// "Move left/right a space" shortcut where that fails. Both act on the display the pointer is on.
 enum Spaces {
-    private static var goal: (id: Int, display: String)?
+    private static var goal: Trip.Goal? {
+        get { Trip.shared.goal }
+        set { if Trip.shared.goal != newValue { Trip.shared.goal = newValue } }
+    }
     private static var landing: (id: Int, display: String, time: Double)?
+    private static var misses = 0  // swipes in a row that macOS ignored
+    private static var canSwipe: Bool {
+        Swipe.supported && misses < 2 && !UserDefaults.standard.bool(forKey: "slideDesktops")
+    }
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     static func read() -> [String: Desktops] {
         Desktops.parse(cgsDisplaySpaces(cgsConnection())?.takeRetainedValue() as? [[String: Any]] ?? [])
@@ -104,7 +125,7 @@ enum Spaces {
 
     /// Scrolled: one desktop over. Counts from where a switch under way is heading.
     static func move(_ step: Int, on display: String) {
-        guard AXIsProcessTrusted(), shortcut(right: step > 0) != nil, let d = read().on(display),
+        guard AXIsProcessTrusted(), canSwipe || shortcut(right: step > 0) != nil, let d = read().on(display),
               let id = d.next(step, from: goal?.display == display ? goal!.id : d.current) else { return }
         go(to: id, on: display)
     }
@@ -115,7 +136,7 @@ enum Spaces {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             return
         }
-        guard shortcut(right: true) != nil, shortcut(right: false) != nil else {
+        guard canSwipe || shortcut(right: true) != nil && shortcut(right: false) != nil else {
             let alert = NSAlert()
             alert.messageText = "Turn on the shortcuts for switching desktops"
             alert.informativeText = "DockBar uses macOS’s “Move left a space” and “Move right a space”. They’re off in Keyboard settings, under Keyboard Shortcuts > Mission Control."
@@ -132,35 +153,57 @@ enum Spaces {
         Popup.shared.hide()
         Tag.shared.hide()
         let moving = goal != nil
-        goal = (id, display)
-        if !moving { step(retries: 2) }
+        goal = Trip.Goal(id: id, display: display)
+        if !moving { step() }
     }
 
-    private static func step(retries: Int) {
+    private static func step(retries: Int = 2, swiping: Bool = canSwipe) {
         let all = read()
-        guard let to = goal, let d = all.on(to.display), let way = d.direction(to: to.id),
+        guard let to = goal, let d = all.on(to.display), let steps = d.steps(to: to.id), steps != 0,
               all.count == 1 || pointerDisplay() == to.display else { return goal = nil }
-        landing = (to.id, to.display, ProcessInfo.processInfo.systemUptime)
-        guard press(right: way > 0) else { return goal = nil }
-        wait(leaving: d.current, polls: 24, retries: retries)
+        landing = (to.id, to.display, now)
+        if swiping, Swipe.post(right: steps > 0, times: abs(steps)) {
+            return wait(Leg(start: d, aim: to.id, swiped: true, retries: retries, last: d.current, changed: now))
+        }
+        guard press(right: steps > 0), let next = d.neighbor(steps > 0 ? 1 : -1) else { return goal = nil }
+        wait(Leg(start: d, aim: next, swiped: false, retries: retries, last: d.current, changed: now))
     }
 
-    /// The next press has to wait for the slide, or macOS may drop it.
-    private static func wait(leaving old: Int, polls: Int, retries: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            guard let to = goal else { return }
-            if read().on(to.display)?.current != old { return step(retries: 2) }
-            if polls > 0 { return wait(leaving: old, polls: polls - 1, retries: retries) }
-            if retries > 0 { return step(retries: retries - 1) }
-            NSLog("DockBar: macOS ignored the shortcut for switching desktops")
-            goal = nil
+    /// One swipe or key press, until macOS has carried it out. Anything sent earlier may be dropped.
+    private struct Leg {
+        let start: Desktops, aim: Int, swiped: Bool, retries: Int
+        var last: Int, changed: Double
+    }
+
+    private static func wait(_ leg: Leg) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            guard let to = goal, let d = read().on(to.display) else { return goal = nil }
+            var leg = leg
+            if d.current == leg.aim {
+                if leg.swiped { misses = 0 }
+                return step(swiping: leg.swiped && canSwipe)
+            }
+            if d.current != leg.last { leg.last = d.current; leg.changed = now }
+            let moved = d.current != leg.start.current
+            guard now - leg.changed > (moved ? 0.3 : leg.swiped ? 0.5 : 1.2) else { return wait(leg) }
+            // It stopped short, went the wrong way or did nothing. Finish with the shortcut.
+            if leg.swiped {
+                misses += 1
+                NSLog("DockBar: macOS ignored a desktop swipe")
+                step(swiping: false)
+            } else if moved || leg.retries > 0 {
+                step(retries: leg.retries - 1, swiping: false)
+            } else {
+                NSLog("DockBar: macOS ignored the shortcut for switching desktops")
+                goal = nil
+            }
         }
     }
 
     /// On a desktop without windows, macOS activates some other app, which pulls the user straight to
     /// that app's desktop. Taking its place prevents that, as we have no window elsewhere.
     static func landed() {
-        guard let l = landing, ProcessInfo.processInfo.systemUptime - l.time < 3,
+        guard let l = landing, now - l.time < 3,
               read().on(l.display)?.current == l.id else { return }
         landing = nil
         if !windowSpaces().values.contains(where: { $0.contains(l.id) }) { NSApp.activate(ignoringOtherApps: true) }
@@ -202,12 +245,14 @@ func hotKey(_ saved: [String: Any]?, right: Bool) -> (key: UInt16, flags: UInt64
 struct DesktopSwitcher: View {
     let desktops: Desktops
     let display: String
+    @ObservedObject var trip = Trip.shared
     static let slot: CGFloat = 24
 
     var body: some View {
+        let current = trip.goal.flatMap { $0.display == display ? $0.id : nil } ?? desktops.current
         HStack(spacing: 0) {
             ForEach(Array(desktops.ids.enumerated()), id: \.element) { i, id in
-                let here = id == desktops.current
+                let here = id == current
                 Button { Spaces.open(id, on: display) } label: {
                     Text("\(i + 1)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
                         .opacity(here ? 1 : 0.6)
@@ -220,6 +265,6 @@ struct DesktopSwitcher: View {
                 .accessibilityAddTraits(here ? .isSelected : [])
             }
         }
-        .animation(snappy, value: desktops.current)
+        .animation(.easeOut(duration: 0.1), value: current)
     }
 }

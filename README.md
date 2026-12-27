@@ -60,9 +60,9 @@ DockBar hides Apple's Dock by changing its auto-hide settings, and puts your own
 ## Good to know
 
 - DockBar uses a few private macOS functions, for matching windows to their previews, listing desktops and what's on them, detecting full-screen spaces and grouping helper processes. A macOS update could break those, and they rule out the Mac App Store.
-- macOS has no function for switching desktops, so DockBar presses its **Move left a space** and **Move right a space** shortcuts for you. Keep them on in **System Settings > Keyboard > Keyboard Shortcuts > Mission Control**. Going several desktops over slides through the ones in between.
+- macOS has no function for switching desktops. From macOS 26.6, DockBar posts a very fast trackpad swipe, which skips the slide. That relies on undocumented event details, so a macOS update could break it. Where it doesn't work, and on earlier versions, DockBar presses the **Move left a space** and **Move right a space** shortcuts instead, so keep them on in **System Settings > Keyboard > Keyboard Shortcuts > Mission Control**.
 - Force-quitting counts as a crash, so the bar comes back. Use the menu to quit.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Parts are based on other MIT projects, listed in [NOTICES.md](NOTICES.md).
