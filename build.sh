@@ -21,7 +21,7 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>LSUIElement</key><true/>
 </dict></plist>
 P
-env -u SDKROOT xcrun --sdk macosx swiftc -O -target "$(uname -m)-apple-macos26.0" main.swift Panels.swift -o "$APP/Contents/MacOS/DockBar"
+env -u SDKROOT xcrun --sdk macosx swiftc -O -target "$(uname -m)-apple-macos26.0" main.swift Panels.swift Spaces.swift -o "$APP/Contents/MacOS/DockBar"
 # A fixed certificate keeps macOS permissions across rebuilds; without one every build looks like a new app.
 SIGN=$(security find-identity -p codesigning | awk '/"DockBar Signing"/{print $2; exit}')
 codesign --force -s "${SIGN:--}" "$APP"

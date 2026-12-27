@@ -9,6 +9,8 @@ A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the
 - **Window previews:** rest the pointer on an app to see its open windows, and click one to bring it forward.
 - **Widgets:** calendar with your next meeting, now playing (Spotify and Music), battery, memory, CPU and network. Click CPU or memory to see which apps are using the most.
 - **Badges and Handoff:** shows unread counts and pages offered by your nearby devices.
+- **Desktops:** a numbered button for each desktop (Space), with the current one highlighted. Click a number or scroll on the bar to switch. It appears once you have more than one desktop, and each display shows its own.
+- **Only what's open here:** unpinned apps show up only on the desktops where they have windows. Pinned apps always stay, with a fainter dot while they're open on another desktop. You can turn this off in Settings.
 - **Several displays:** choose which displays get a bar, and set the apps, widgets and icon size for each.
 - **Focus mode:** blurs the bar while the front app's window is maximized, on each display separately. Point at the bar to bring it back. Click the eye at the right end of the bar to turn it on or off.
 - **Stays out of the way:** hides when an app or game is full screen, and keeps maximized windows from sitting behind the bar.
@@ -37,7 +39,7 @@ All of these are optional.
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Badges, Handoff, window lists, keeping windows off the bar |
+| Accessibility | Badges, Handoff, window lists, keeping windows off the bar, switching desktops |
 | Screen Recording | Pictures in window previews |
 | Calendar | Events and the next meeting |
 | Automation (Spotify, Music) | The song playing at launch, and the playback buttons |
@@ -56,7 +58,8 @@ DockBar hides Apple's Dock by changing its auto-hide settings, and puts your own
 
 ## Good to know
 
-- DockBar uses a few private macOS functions, for matching windows to their previews, detecting full-screen spaces and grouping helper processes. A macOS update could break those, and they rule out the Mac App Store.
+- DockBar uses a few private macOS functions, for matching windows to their previews, listing desktops and what's on them, detecting full-screen spaces and grouping helper processes. A macOS update could break those, and they rule out the Mac App Store.
+- macOS has no function for switching desktops, so DockBar presses its **Move left a space** and **Move right a space** shortcuts for you. Keep them on in **System Settings > Keyboard > Keyboard Shortcuts > Mission Control**. Going several desktops over slides through the ones in between.
 - Force-quitting counts as a crash, so the bar comes back. Use the menu to quit.
 
 ## License

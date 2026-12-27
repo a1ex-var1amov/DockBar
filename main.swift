@@ -489,6 +489,8 @@ final class Items: ObservableObject {
     @Published var launching: Set<String> = []
     @Published var trashFull = false
     @Published var handoff: Handoff?
+    @Published var desktops: [String: Desktops] = [:]
+    @Published var elsewhere: Set<String> = []  // apps open only on desktops that aren't showing
     @Published var maximized: Set<String> = []  // displays where the front app fills the space above the bar
 
     /// The app's icon, or a picture of the device when the app isn't on this Mac.
@@ -605,6 +607,13 @@ final class Items: ObservableObject {
         return image
     }
 
+    func readDesktops() {
+        let now = Spaces.read()
+        guard now != desktops else { return }
+        desktops = now
+        refresh()
+    }
+
     func refresh() {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         let ids = Set(running.compactMap { $0.bundleIdentifier ?? $0.bundleURL?.path })
@@ -633,6 +642,19 @@ final class Items: ObservableObject {
         if full != trashFull { trashFull = full }
         let ready = Set(running.filter(\.isFinishedLaunching).compactMap { $0.bundleIdentifier ?? $0.bundleURL?.path })
         if !launching.isDisjoint(with: ready) { launching.subtract(ready) }
+
+        var newElsewhere = Set<String>()
+        let outOfSight = desktops.outOfSight
+        if !outOfSight.isEmpty, UserDefaults.standard.bool(forKey: "desktopOnly") {
+            let byPid = windowSpaces()
+            var spaces: [String: Set<Int>] = [:]
+            for r in running {
+                guard let id = r.bundleIdentifier ?? r.bundleURL?.path else { continue }
+                spaces[id, default: []].formUnion(byPid[r.processIdentifier] ?? [])
+            }
+            newElsewhere = Set(spaces.filter { isElsewhere($0.value, outOfSight: outOfSight) }.keys)
+        }
+        if newElsewhere != elsewhere { elsewhere = newElsewhere }
 
         guard bars.contains(where: Settings.onlyOwnApps) else { return }
         var newPlaces = places.filter { ids.contains($0.key) }
@@ -682,6 +704,7 @@ struct Tile: View {
     let image: NSImage
     let size: CGFloat
     var running = false
+    var away = false  // open, but on another desktop
     var badge: String?
     var launching = false
     var highlighted = false
@@ -709,7 +732,7 @@ struct Tile: View {
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .bottom) {
                     if running {
-                        Circle().fill(.primary.opacity(0.7)).frame(width: 3, height: 3).padding(.bottom, 2)
+                        Circle().fill(.primary.opacity(away ? 0.3 : 0.7)).frame(width: 3, height: 3).padding(.bottom, 2)
                             .transition(.opacity)
                     }
                 }
@@ -720,9 +743,10 @@ struct Tile: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .animation(.easeOut(duration: 0.12), value: hover)
         .animation(snappy, value: running)
+        .animation(snappy, value: away)
         .animation(snappy, value: badge)
         .accessibilityLabel(name)
-        .accessibilityValue([launching ? "Opening" : running ? "Running" : nil, badge.map { "\($0) notifications" }]
+        .accessibilityValue([launching ? "Opening" : running ? away ? "Running on another desktop" : "Running" : nil, badge.map { "\($0) notifications" }]
             .compactMap { $0 }.joined(separator: ", "))
     }
 }
@@ -747,6 +771,7 @@ struct Bar: View {
     @AppStorage("showNetwork") private var showNetwork = true
     @AppStorage("showMemory") private var showMemory = true
     @AppStorage("showCPU") private var showCPU = true
+    @AppStorage("showDesktops") private var showDesktops = true
     @State private var drag: (id: String, x: CGFloat, off: Bool)?  // off: pulled out of the bar
     @State private var over: String?  // tile a file is being dragged over
     @State private var pointed = false  // the pointer is on the bar
@@ -768,6 +793,12 @@ struct Bar: View {
             || i.running && belongs(seen: items.places[i.id] ?? [], on: display, bars: items.bars)
     }
 
+    /// Unpinned apps come and go with the desktop; pinned ones stay put.
+    var shownExtras: [Item] { items.extras.filter { here($0) && !items.elsewhere.contains($0.id) } }
+
+    /// nil with a single desktop: nothing to switch to.
+    var desktops: Desktops? { showDesktops ? items.desktops.on(display).flatMap { $0.ids.count > 1 ? $0 : nil } : nil }
+
     func anchor(_ r: CGRect) -> NSRect {
         let bar = barFrame()
         return NSRect(x: bar.minX + r.minX, y: bar.minY, width: r.width, height: bar.height)
@@ -783,7 +814,10 @@ struct Bar: View {
             }
         }
     }
-    var leftWidth: CGFloat { !widgets ? 0 : player.track == nil || !showPlayer ? 150 : 330 }
+    var leftWidth: CGFloat {
+        let switcher = desktops.map { CGFloat($0.ids.count) * DesktopSwitcher.slot + 13 } ?? 0  // with its line
+        return switcher + (!widgets ? 0 : player.track == nil || !showPlayer ? 150 : 330)
+    }
     static let eyeWidth: CGFloat = 32
     var rightWidth: CGFloat { kinds.reduce(Self.eyeWidth) { $0 + $1.width(textOnly: textOnly) + 1 } }
     /// Focus mode: out of sight while a maximized window has your attention, sharp as soon as you need it.
@@ -794,7 +828,7 @@ struct Bar: View {
 
     var body: some View {
         GeometryReader { g in
-            let apps = items.apps.filter(here), extras = items.extras.filter(here)
+            let apps = items.apps.filter(here), extras = shownExtras
             let count = CGFloat(apps.count + extras.count + items.folders.count + 1 + (items.handoff == nil ? 0 : 1))
             // Like the real Dock, icons shrink when there are too many.
             let _ = (tileSetting, ownTile)
@@ -942,7 +976,7 @@ struct Bar: View {
 
     /// Where a dragged icon would land; nil if it isn't being dragged or would stay unpinned.
     func target(_ slot: CGFloat) -> (from: Int, to: Int)? {
-        guard let drag, let from = (items.apps + items.extras).firstIndex(where: { $0.id == drag.id }) else { return nil }
+        guard let drag, let from = (items.apps + shownExtras).firstIndex(where: { $0.id == drag.id }) else { return nil }
         let to = max(1, from + Int((drag.x / slot).rounded()))
         if from < items.apps.count { return (from, drag.off ? items.apps.count - 1 : min(to, items.apps.count - 1)) }
         return to < items.apps.count ? (from, to) : nil
@@ -951,7 +985,7 @@ struct Bar: View {
     /// Dragged icon follows the pointer; the ones it passes make room.
     func shift(_ item: Item, _ slot: CGFloat) -> CGFloat {
         if let drag, drag.id == item.id { return drag.x }
-        guard let t = target(slot), let i = (items.apps + items.extras).firstIndex(of: item) else { return 0 }
+        guard let t = target(slot), let i = (items.apps + shownExtras).firstIndex(of: item) else { return 0 }
         if t.from < i, i <= t.to { return -slot }
         if t.to <= i, i < t.from { return slot }
         return 0
@@ -961,7 +995,7 @@ struct Bar: View {
         let slot = size + 4
         let index = items.apps.firstIndex(of: item)
         let isFinder = item.id == "com.apple.finder"
-        return Tile(name: item.name, image: items.icon(item), size: size, running: item.running, badge: item.badge,
+        return Tile(name: item.name, image: items.icon(item), size: size, running: item.running, away: items.elsewhere.contains(item.id), badge: item.badge,
              launching: items.launching.contains(item.id), highlighted: over == item.id, hovered: { inside, r in
             nameTag(item.name, inside, r)
             guard inside else { return Popup.shared.cancelHover() }
@@ -1035,6 +1069,10 @@ struct Bar: View {
 
     var left: some View {
         HStack(spacing: 0) {
+            if let desktops {
+                DesktopSwitcher(desktops: desktops, display: display)
+                line
+            }
             if widgets { TimelineView(.everyMinute) { t in
                 Widget(label: "Calendar", action: { Popup.shared.toggle("calendar", at: anchor($0), CalendarPanel()) }) {
                     TwoLine(top: t.date.formatted(date: .omitted, time: .shortened),
@@ -1209,9 +1247,9 @@ func belongs(seen: Set<String>, on bar: String, bars: [String]) -> Bool {
     return shown.isEmpty ? bar == bars.first : shown.contains(bar)
 }
 
-/// Private but long-stable: the only way to ask which displays are showing a full-screen Space.
-@_silgen_name("CGSMainConnectionID") private func cgsConnection() -> Int32
-@_silgen_name("CGSCopyManagedDisplaySpaces") private func cgsDisplaySpaces(_ c: Int32) -> Unmanaged<CFArray>?
+/// Private but long-stable: the only way to ask which Spaces there are and which ones are showing.
+@_silgen_name("CGSMainConnectionID") func cgsConnection() -> Int32
+@_silgen_name("CGSCopyManagedDisplaySpaces") func cgsDisplaySpaces(_ c: Int32) -> Unmanaged<CFArray>?
 
 func covers(_ w: CGRect, _ display: CGRect) -> Bool { w.insetBy(dx: -1, dy: -1).contains(display) }
 
@@ -1307,6 +1345,15 @@ func barDisplays(mode: String, connected: [String], chosen: String) -> [String] 
 final class BarHost: NSHostingView<Bar> {
     // The panel never becomes key, so the first click has to count.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    var scrolled: (Int) -> Void = { _ in }
+    private var wheel = Wheel()
+    override func scrollWheel(with e: NSEvent) {
+        guard e.momentumPhase.isEmpty,
+              let step = wheel.step(e.scrollingDeltaX, e.scrollingDeltaY, precise: e.hasPreciseScrollingDeltas,
+                                    began: e.phase.contains(.began), at: e.timestamp) else { return }
+        scrolled(step)
+    }
 }
 
 final class App: NSObject, NSApplicationDelegate {
@@ -1358,6 +1405,7 @@ final class App: NSObject, NSApplicationDelegate {
         Watcher.start()
         Login.enableOnFirstRun()
         player.start()
+        items.readDesktops()
         tick()
 
         for name in [NSApplication.didChangeScreenParametersNotification, UserDefaults.didChangeNotification] {
@@ -1370,13 +1418,17 @@ final class App: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated { self?.items.refresh(); self?.player.closeIfQuit() }
             }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { Spaces.landed(); self?.items.readDesktops() }
+        }
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         let fitTimer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.fit(); self?.checkFullScreen(); self?.checkMaximized() }
+            MainActor.assumeIsolated { self?.fit(); self?.checkFullScreen(); self?.checkMaximized(); self?.items.readDesktops() }
         }
         fitTimer.tolerance = 0.1
         RunLoop.main.add(fitTimer, forMode: .common)
@@ -1436,6 +1488,7 @@ final class App: NSObject, NSApplicationDelegate {
         let host = BarHost(rootView: Bar(stats: stats, items: items, player: player, display: display,
                                          barFrame: { [weak panel] in panel?.frame ?? .zero }))
         host.autoresizingMask = [.width, .height]
+        host.scrolled = { if UserDefaults.standard.bool(forKey: "showDesktops") { Spaces.move($0, on: display) } }
         blur.addSubview(host)
         panel.contentView = blur
         return panel
@@ -1473,6 +1526,22 @@ if CommandLine.arguments.contains("--check") {
     precondition(belongs(seen: ["B"], on: "B", bars: ["A", "B"]) && !belongs(seen: ["B"], on: "A", bars: ["A", "B"]), "app stays on its display")
     precondition(belongs(seen: ["C"], on: "A", bars: ["A", "B"]) && !belongs(seen: ["C"], on: "B", bars: ["A", "B"]), "display without a bar")
     precondition(belongs(seen: [], on: "A", bars: ["A", "B"]), "app without windows")
+    let spaces = Desktops.parse([["Display Identifier": "A", "Current Space": ["id64": 3], "Spaces": [
+        ["id64": 3, "type": 0], ["id64": 9, "type": 4], ["id64": 5, "type": 0]]]])
+    let desks = spaces.on("A")!
+    precondition(desks.ids == [3, 5] && desks.current == 3 && spaces.on("B") == nil, "full-screen apps aren't desktops")
+    precondition(["Main": desks].on("B") == desks, "displays sharing their desktops")
+    precondition(desks.direction(to: 5) == 1 && desks.direction(to: 3) == nil && desks.direction(to: 7) == nil, "way to a desktop")
+    precondition(desks.next(1, from: 3) == 5 && desks.next(-1, from: 5) == 3 && desks.next(1, from: 5) == nil && desks.next(-1, from: 3) == nil, "neighboring desktops")
+    precondition(spaces.outOfSight == [5] && isElsewhere([5], outOfSight: [5]), "open on another desktop")
+    precondition(!isElsewhere([3, 5], outOfSight: [5]) && !isElsewhere([], outOfSight: [5]) && !isElsewhere([5, 9], outOfSight: [5]), "stays on the bar")
+    var wheel = Wheel()
+    precondition(wheel.step(0, -1, precise: false, began: false, at: 1) == 1 && wheel.step(0, -1, precise: false, began: false, at: 1.1) == nil
+        && wheel.step(0, 1, precise: false, began: false, at: 1.4) == -1, "a step per notch")
+    precondition(wheel.step(-20, 0, precise: true, began: true, at: 5) == nil && wheel.step(-20, 0, precise: true, began: false, at: 5.1) == 1
+        && wheel.step(-90, 0, precise: true, began: false, at: 5.2) == nil && wheel.step(40, 0, precise: true, began: true, at: 5.3) == -1, "a step per swipe")
+    precondition(hotKey(nil, right: true)! == (124, 0x840000) && hotKey(["enabled": false], right: true) == nil, "default shortcut")
+    precondition(hotKey(["enabled": true, "value": ["parameters": [104, 4, 0x180000]]], right: false)! == (4, 0x180000), "changed shortcut")
     precondition(shouldRestart(crashes: [100, 110], now: 110) && !shouldRestart(crashes: [90, 100, 110], now: 110), "gives up after three")
     precondition(shouldRestart(crashes: [0, 10, 500], now: 500), "old crashes don't count")
     let mac = CGRect(x: 0, y: 0, width: 1800, height: 1169)

@@ -547,7 +547,7 @@ func openURL(_ s: String) { NSWorkspace.shared.open(URL(string: s)!) }
 
 enum Settings {
     static let defaults: [String: Any] = [
-        "tile": 0.0, "tint": "", "grow": true, "previews": true, "focus": true, "displayMode": "all", "chosenDisplays": "",
+        "tile": 0.0, "tint": "", "grow": true, "previews": true, "focus": true, "showDesktops": true, "desktopOnly": true, "displayMode": "all", "chosenDisplays": "",
         "widgetOrder": "", "widgetTextOnly": false, "showBattery": true, "showPlayer": true, "showNetwork": true, "showMemory": true, "showCPU": true,
     ]
 
@@ -679,6 +679,8 @@ struct SettingsView: View {
     @AppStorage("grow") private var grow = true
     @AppStorage("previews") private var previews = true
     @AppStorage("focus") private var focus = true
+    @AppStorage("showDesktops") private var showDesktops = true
+    @AppStorage("desktopOnly") private var desktopOnly = true
     @AppStorage("displayMode") private var displayMode = "all"
     @AppStorage("chosenDisplays") private var chosen = ""
     @State private var connected = NSScreen.screens.map(\.uuid)
@@ -695,6 +697,8 @@ struct SettingsView: View {
                 Toggle("Enlarge icons on hover", isOn: $grow)
                 Toggle("Show window previews on hover", isOn: $previews)
                 Toggle("Focus mode: blur the bar while a window is maximized", isOn: $focus)
+                Toggle("Switch desktops from the bar, by number or by scrolling", isOn: $showDesktops)
+                Toggle("Hide unpinned apps that are open on other desktops", isOn: $desktopOnly)
                 Toggle("Start at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: { Login.set($0) }))
             }
             Section {
@@ -737,7 +741,7 @@ struct SettingsView: View {
             Section("Permissions") {
                 TimelineView(.periodic(from: .now, by: 2)) { _ in  // reflects changes made in System Settings
                     VStack(spacing: 10) {
-                        permission("Accessibility", "Badges, window lists, previews", AXIsProcessTrusted()) {
+                        permission("Accessibility", "Badges, window lists, previews, switching desktops", AXIsProcessTrusted()) {
                             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                         }
                         permission("Screen Recording", "Pictures in window previews", CGPreflightScreenCaptureAccess()) {
