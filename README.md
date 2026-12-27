@@ -9,6 +9,7 @@ A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the
 - **Widgets:** calendar with your next meeting, now playing (Spotify and Music), battery, memory, CPU and network. Click CPU or memory to see which apps are using the most.
 - **Badges and Handoff:** shows unread counts and pages offered by your nearby devices.
 - **Several displays:** choose which displays get a bar, and set the apps, widgets and icon size for each.
+- **Focus mode:** blurs the bar while the front app's window is maximized, on each display separately. Point at the bar to bring it back. You can turn this off by right-clicking the bar.
 - **Stays out of the way:** hides when an app or game is full screen, and keeps maximized windows from sitting behind the bar.
 
 ## Requirements
