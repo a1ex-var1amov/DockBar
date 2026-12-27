@@ -781,7 +781,8 @@ struct Bar: View {
         }
     }
     var leftWidth: CGFloat { !widgets ? 0 : player.track == nil || !showPlayer ? 150 : 330 }
-    var rightWidth: CGFloat { kinds.reduce(0) { $0 + $1.width(textOnly: textOnly) + 1 } }
+    static let eyeWidth: CGFloat = 32
+    var rightWidth: CGFloat { kinds.reduce(Self.eyeWidth) { $0 + $1.width(textOnly: textOnly) + 1 } }
     /// Focus mode: out of sight while a maximized window has your attention, sharp as soon as you need it.
     var blurred: Bool {
         focus && items.maximized.contains(display) && !pointed && !dropping && over == nil && drag == nil
@@ -1035,7 +1036,20 @@ struct Bar: View {
                 if k != kinds.first { Rectangle().fill(.primary.opacity(0.2)).frame(width: 1).padding(.vertical, 9) }
                 system(k)
             }
+            if !kinds.isEmpty { Rectangle().fill(.primary.opacity(0.2)).frame(width: 1).padding(.vertical, 9) }
+            eye
         }
+    }
+
+    /// Switches focus mode. A crossed-out eye means the bar may blur.
+    var eye: some View {
+        Button { focus.toggle() } label: {
+            Image(systemName: focus ? "eye.slash" : "eye").font(.system(size: 12))
+                .frame(width: Self.eyeWidth).frame(maxHeight: .infinity).contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .help(focus ? "Focus mode is on: the bar blurs while a window is maximized" : "Focus mode is off: the bar is always sharp")
+        .accessibilityLabel("Focus mode").accessibilityValue(focus ? "On" : "Off")
     }
 
     @ViewBuilder func system(_ k: Kind) -> some View {
