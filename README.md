@@ -16,12 +16,20 @@ A flat, full-width bar that replaces Apple's Dock on macOS. Your apps sit in the
 - **Minimize all windows:** click the button at the right end of the bar to clear the desktop, and click it again to bring the same windows back.
 - **Stays out of the way:** hides when an app or game is full screen, and keeps maximized windows from sitting behind the bar.
 
-## Requirements
+## Install
 
-- macOS 26 or later
-- Xcode or its Command Line Tools (`xcode-select --install`)
+Needs macOS 26 or later.
 
-## Build and run
+```sh
+brew install --cask a1ex-var1amov/tap/dockbar
+open /Applications/DockBar.app
+```
+
+If you built DockBar from source before, quit it and delete `~/Applications/DockBar.app` first, so that only one copy starts at login.
+
+## Build from source
+
+Needs macOS 26 or later, and Xcode or its Command Line Tools (`xcode-select --install`).
 
 ```sh
 ./build.sh
@@ -33,6 +41,10 @@ The script builds the app into `~/Applications` and runs its self-check. DockBar
 ### Keeping permissions between builds
 
 Without a signing certificate, macOS treats every build as a new app and asks for permissions again. To avoid that, create one in Keychain Access under **Certificate Assistant > Create a Certificate**, with the name `DockBar Signing`, the identity type **Self-Signed Root** and the certificate type **Code Signing**. `build.sh` uses it automatically.
+
+### Making a release
+
+Set the version in `Info.plist`, then run `./release.sh`. It needs a Developer ID certificate and saved notarization credentials, both described at the top of the script. It builds and notarizes `dist/DockBar-<version>.zip`, then prints the commands that publish it and the cask for the Homebrew tap.
 
 ## Permissions
 
@@ -52,8 +64,10 @@ All of these are optional.
 Right-click the bar and choose **Quit and Restore Apple's Dock**. If the Dock ever stays hidden, run:
 
 ```sh
-~/Applications/DockBar.app/Contents/MacOS/DockBar --restore
+/Applications/DockBar.app/Contents/MacOS/DockBar --restore
 ```
+
+If you built it from source, the app is in `~/Applications` instead.
 
 DockBar hides Apple's Dock by changing its auto-hide settings, and puts your own values back when it quits. If DockBar crashes, it reopens itself. After three crashes in two minutes, it stops and restores Apple's Dock.
 

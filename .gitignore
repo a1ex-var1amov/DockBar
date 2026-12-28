@@ -4,3 +4,4 @@ dock-backup.plist
 *.cer
 *.pem
 *.key
+dist/
