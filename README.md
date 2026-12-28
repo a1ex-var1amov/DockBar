@@ -25,6 +25,8 @@ brew install --cask a1ex-var1amov/tap/dockbar
 open /Applications/DockBar.app
 ```
 
+DockBar isn't notarized by Apple, so macOS blocks it the first time. To allow it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+
 If you built DockBar from source before, quit it and delete `~/Applications/DockBar.app` first, so that only one copy starts at login.
 
 ## Build from source
@@ -44,7 +46,7 @@ Without a signing certificate, macOS treats every build as a new app and asks fo
 
 ### Making a release
 
-Set the version in `Info.plist`, then run `./release.sh`. It needs a Developer ID certificate and saved notarization credentials, both described at the top of the script. It builds and notarizes `dist/DockBar-<version>.zip`, then prints the commands that publish it and the cask for the Homebrew tap.
+Set the version in `Info.plist`, then run `./release.sh`. It builds `dist/DockBar-<version>.zip`, signed with the `DockBar Signing` certificate above, then prints the commands that publish it and the cask for the Homebrew tap. With a Developer ID certificate it notarizes the app too, as described at the top of the script.
 
 ## Permissions
 

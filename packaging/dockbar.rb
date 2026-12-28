@@ -15,4 +15,9 @@ cask "dockbar" do
   uninstall quit: "local.dockbar"
 
   zap trash: "~/Library/Preferences/local.dockbar.plist"
+
+  caveats <<~EOS
+    DockBar isn't notarized by Apple, so macOS blocks it the first time you open it.
+    To allow it, go to System Settings > Privacy & Security and click Open Anyway.
+  EOS
 end
