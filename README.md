@@ -22,10 +22,16 @@ Needs macOS 26 or later.
 
 ```sh
 brew install --cask a1ex-var1amov/tap/dockbar
+```
+
+macOS blocks DockBar at first. Homebrew marks downloaded apps as quarantined, and macOS only opens a quarantined app without a warning if Apple has notarized it. DockBar is self-signed and not notarized, so Apple hasn't checked it. If you trust it, clear the flag and open it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/DockBar.app
 open /Applications/DockBar.app
 ```
 
-DockBar is self-signed and not notarized, which means Apple hasn't checked it. The Homebrew install clears the macOS quarantine flag on DockBar, so it opens without Gatekeeper's warning. If you'd rather decide for yourself, build it from source.
+Or open it, click **Done** (not **Move to Trash**) in the message, then click **Open Anyway** in **System Settings > Privacy & Security**.
 
 If you built DockBar from source before, quit it and delete `~/Applications/DockBar.app` first, so that only one copy starts at login.
 

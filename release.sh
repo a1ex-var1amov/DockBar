@@ -6,7 +6,7 @@
 # so the app opens without a warning. That needs saved credentials, once:
 #   xcrun notarytool store-credentials dockbar-notary \
 #     --apple-id you@example.com --team-id TEAMID --password <app-specific password>
-# Then take the two quarantine steps and the caveat out of packaging/dockbar.rb.
+# Then take the caveat out of packaging/dockbar.rb.
 # Without one it uses the self-signed "DockBar Signing" certificate described in the README.
 #
 # Env: NOTARY_PROFILE  name of the saved credentials (default: dockbar-notary)
