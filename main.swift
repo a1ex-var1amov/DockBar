@@ -1527,9 +1527,11 @@ final class App: NSObject, NSApplicationDelegate {
         if UserDefaults.standard.bool(forKey: "focus") {
             let windows = visibleWindows()
             let popup = Popup.shared.id == nil ? nil : Popup.shared.panel.frame
+            // The tallest one for all: a second display can report no menu bar while windows still stop below it.
+            let menuBar = NSScreen.screens.map { $0.frame.maxY - $0.visibleFrame.maxY }.max() ?? 0
             for s in barScreens where popup?.intersects(s.frame) != true {
                 guard let id = s.deviceDescription[.init("NSScreenNumber")] as? CGDirectDisplayID else { continue }
-                if isMaximized(windows, on: CGDisplayBounds(id), menuBar: s.frame.maxY - s.visibleFrame.maxY, bar: height(s)) {
+                if isMaximized(windows, on: CGDisplayBounds(id), menuBar: menuBar, bar: height(s)) {
                     now.insert(s.uuid)
                 }
             }
@@ -1699,6 +1701,9 @@ if CommandLine.arguments.contains("--check") {
     precondition(isMaximized([(1, small), (1, filled)], on: mac, menuBar: 39, bar: 49), "dialog over its maximized app")
     precondition(!isMaximized([(2, small), (1, filled)], on: mac, menuBar: 39, bar: 49), "another app in front")
     precondition(!isMaximized([(1, filled)], on: mac.offsetBy(dx: 1800, dy: 0), menuBar: 39, bar: 49), "each display on its own")
+    let portrait = CGRect(x: 3072, y: -384, width: 1440, height: 2560), under = CGRect(x: 3072, y: -353, width: 1440, height: 2485)
+    precondition(isMaximized([(1, under)], on: portrait, menuBar: 31, bar: 44), "second display, below its menu bar")
+    precondition(!isMaximized([(1, CGRect(x: 3072, y: 912, width: 1440, height: 1220))], on: portrait, menuBar: 31, bar: 44), "lower half")
     let offer = Handoff(app: "Safari", device: "com.apple.iphone-16-e-1")
     precondition(offer.name == "Safari from iPhone 16e" && offer.symbol == "iphone", "device name")
     precondition(Handoff(app: "Mail", device: "com.apple.ipad").symbol == "ipad" && Handoff(app: "Mail", device: "?").name == "Mail from another device", "other devices")
