@@ -4,8 +4,8 @@
 <key>CFBundleIdentifier</key><string>local.dockbar</string>
 <key>CFBundleName</key><string>DockBar</string>
 <key>CFBundleExecutable</key><string>DockBar</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>1.0.0</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>1.0.1</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSAppleEventsUsageDescription</key><string>Shows the current song, lets you pause or skip it, and empties the Trash.</string>

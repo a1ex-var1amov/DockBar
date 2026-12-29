@@ -1,12 +1,13 @@
 #!/bin/sh
-# Builds a signed DockBar into dist/ and prints how to publish it.
+# Builds a signed DockBar into dist/. With --publish it also creates the
+# GitHub release and updates the Homebrew tap.
 #
 # With a "Developer ID Application" certificate (paid Apple Developer account) it also notarizes,
 # so the app opens without a warning. That needs saved credentials, once:
 #   xcrun notarytool store-credentials dockbar-notary \
 #     --apple-id you@example.com --team-id TEAMID --password <app-specific password>
-# Without one it uses the self-signed "DockBar Signing" certificate described in the README, and
-# macOS asks people to approve the app in System Settings.
+# Then take the two quarantine steps and the caveat out of packaging/dockbar.rb.
+# Without one it uses the self-signed "DockBar Signing" certificate described in the README.
 #
 # Env: NOTARY_PROFILE  name of the saved credentials (default: dockbar-notary)
 set -e
@@ -19,6 +20,11 @@ NOTARIZE=$SIGN
 [ -n "$SIGN" ] || SIGN=$(security find-identity -p codesigning | awk '/"DockBar Signing"/{print $2; exit}')
 [ -n "$SIGN" ] || { echo "No signing certificate found. The README says how to create \"DockBar Signing\"."; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "Commit or stash your changes first, so the release matches a commit."; exit 1; }
+if [ "$1" = --publish ]; then
+  git fetch -q origin
+  [ -n "$(git branch -r --contains HEAD)" ] || { echo "Push your commits first, so GitHub can tag them."; exit 1; }
+  ! gh release view "v$VERSION" -R a1ex-var1amov/DockBar >/dev/null 2>&1 || { echo "v$VERSION is already released. Raise the version in Info.plist."; exit 1; }
+fi
 echo "== DockBar $VERSION, $([ -n "$NOTARIZE" ] && echo "Developer ID, notarized" || echo "self-signed, not notarized")"
 
 APP=dist/DockBar.app
@@ -47,9 +53,15 @@ if [ -n "$NOTARIZE" ]; then
 fi
 
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
-echo
-echo "== Publish it:"
-echo "gh release create v$VERSION $ZIP --target $(git rev-parse HEAD) --title \"DockBar $VERSION\" --generate-notes"
-echo
-echo "== Then save this as Casks/dockbar.rb in the tap:"
-sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" packaging/dockbar.rb
+sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" packaging/dockbar.rb > dist/dockbar.rb
+if [ "$1" != --publish ]; then
+  echo "== Built $ZIP and its cask, dist/dockbar.rb. To publish, run ./release.sh --publish"
+  exit 0
+fi
+
+echo "== Publishing"
+gh release create "v$VERSION" "$ZIP" -R a1ex-var1amov/DockBar --target "$(git rev-parse HEAD)" --title "DockBar $VERSION" --generate-notes
+CASK=repos/a1ex-var1amov/homebrew-tap/contents/Casks/dockbar.rb
+gh api -X PUT "$CASK" -f message="Update DockBar to $VERSION" -f sha="$(gh api "$CASK" --jq .sha)" \
+  -f content="$(base64 < dist/dockbar.rb | tr -d '\n')" --jq .commit.html_url
+echo "== DockBar $VERSION is on the tap"

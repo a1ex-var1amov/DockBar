@@ -11,14 +11,25 @@ cask "dockbar" do
 
   app "DockBar.app"
 
+  # DockBar isn't notarized, so macOS would refuse to open it while it's quarantined.
+  preflight_steps do
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{staged_path}}/DockBar.app"], must_succeed: false
+  end
+
+  # An update can reuse the old app's folder, which may still carry the flag.
+  postflight_steps do
+    run "/usr/bin/xattr", args:         ["-d", "com.apple.quarantine", "{{appdir}}/DockBar.app"],
+                          must_succeed: false,
+                          print_stderr: false
+  end
+
   # Quitting normally is what puts Apple's Dock back.
   uninstall quit: "local.dockbar"
 
   zap trash: "~/Library/Preferences/local.dockbar.plist"
 
   caveats <<~EOS
-    DockBar isn't notarized by Apple, so macOS blocks it the first time you open it.
-    In that message, click Done, not Move to Trash. Then go to
-    System Settings > Privacy & Security and click Open Anyway.
+    DockBar is self-signed and not notarized, so Apple hasn't checked it. Installing it
+    here clears the macOS quarantine flag, so it opens without Gatekeeper's warning.
   EOS
 end
