@@ -25,7 +25,7 @@ brew install --cask a1ex-var1amov/tap/dockbar
 open /Applications/DockBar.app
 ```
 
-DockBar isn't notarized by Apple, so macOS blocks it the first time. To allow it, go to **System Settings > Privacy & Security** and click **Open Anyway**.
+DockBar isn't notarized by Apple, so macOS blocks it the first time. In that message, click **Done**, not **Move to Trash**. Then go to **System Settings > Privacy & Security** and click **Open Anyway**. If the app did go to the Trash, run `brew reinstall --cask --force a1ex-var1amov/tap/dockbar` to get it back.
 
 If you built DockBar from source before, quit it and delete `~/Applications/DockBar.app` first, so that only one copy starts at login.
 
